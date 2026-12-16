@@ -1,0 +1,201 @@
+{
+  "timestamp_utc": "2026-12-16T11:57:03.459597+00:00",
+  "generator_model": "google/gemma-4-26b-a4b-it:free",
+  "judge_model": "openrouter/free",
+  "calibrated_tau": 0.45,
+  "total_cases": 15,
+  "deterministic_metrics": {
+    "citation_grounding_rate": 1.0,
+    "broad_class_leak_count": 0,
+    "fallback_recall": 1.0,
+    "mean_fallback_confidence_lift": 0.3206,
+    "abstention_accuracy": 1.0,
+    "expected_candidate_hit_rate": 0.6154
+  },
+  "llm_judge_metrics": {
+    "mean_rubric_score_out_of_3": 2.6,
+    "judge_self_consistency_agreement": 0.625
+  },
+  "case_results": [
+    {
+      "id": "gd_01_parkinsons",
+      "disease": "Parkinson's disease",
+      "regime": "strong_clinical",
+      "abstained": false,
+      "fallback_triggered": false,
+      "conf_delta": 0.0,
+      "candidate_count": 7,
+      "top_drug": "Dexmedetomidine",
+      "judge_mean_3": 3.0,
+      "judge_consistency": 0.25
+    },
+    {
+      "id": "gd_02_nash_masld",
+      "disease": "NASH MASLD",
+      "regime": "strong_clinical",
+      "abstained": false,
+      "fallback_triggered": false,
+      "conf_delta": 0.0,
+      "candidate_count": 7,
+      "top_drug": "pegozafermin",
+      "judge_mean_3": 1.75,
+      "judge_consistency": 0.5
+    },
+    {
+      "id": "gd_03_glioblastoma",
+      "disease": "Glioblastoma",
+      "regime": "strong_clinical",
+      "abstained": false,
+      "fallback_triggered": false,
+      "conf_delta": 0.0,
+      "candidate_count": 5,
+      "top_drug": "temozolomide",
+      "judge_mean_3": 2.75,
+      "judge_consistency": 0.75
+    },
+    {
+      "id": "gd_04_ipf",
+      "disease": "Idiopathic Pulmonary Fibrosis",
+      "regime": "strong_clinical",
+      "abstained": false,
+      "fallback_triggered": false,
+      "conf_delta": 0.0,
+      "candidate_count": 6,
+      "top_drug": "BI 1015550",
+      "judge_mean_3": 3.0,
+      "judge_consistency": 1.0
+    },
+    {
+      "id": "gd_05_multiple_myeloma",
+      "disease": "Multiple Myeloma",
+      "regime": "faers_safety",
+      "abstained": false,
+      "fallback_triggered": false,
+      "conf_delta": 0.0,
+      "candidate_count": 7,
+      "top_drug": "Vorinostat",
+      "judge_mean_3": 2.5,
+      "judge_consistency": null
+    },
+    {
+      "id": "gd_06_wilsons_disease",
+      "disease": "Wilson's disease",
+      "regime": "cold_start_fallback",
+      "abstained": false,
+      "fallback_triggered": true,
+      "conf_delta": 0.566,
+      "candidate_count": 1,
+      "top_drug": "Tiomolibdate choline",
+      "judge_mean_3": 2.5,
+      "judge_consistency": null
+    },
+    {
+      "id": "gd_07_als",
+      "disease": "Amyotrophic Lateral Sclerosis",
+      "regime": "cold_start_fallback",
+      "abstained": false,
+      "fallback_triggered": true,
+      "conf_delta": 0.136,
+      "candidate_count": 4,
+      "top_drug": "riluzole",
+      "judge_mean_3": 3.0,
+      "judge_consistency": null
+    },
+    {
+      "id": "gd_08_systemic_sclerosis",
+      "disease": "Systemic Sclerosis",
+      "regime": "cold_start_fallback",
+      "abstained": false,
+      "fallback_triggered": true,
+      "conf_delta": 0.491,
+      "candidate_count": 5,
+      "top_drug": "tocilizumab",
+      "judge_mean_3": 2.0,
+      "judge_consistency": null
+    },
+    {
+      "id": "gd_09_ulcerative_colitis",
+      "disease": "Ulcerative Colitis",
+      "regime": "cold_start_fallback",
+      "abstained": false,
+      "fallback_triggered": true,
+      "conf_delta": 0.257,
+      "candidate_count": 5,
+      "top_drug": "guselkumab",
+      "judge_mean_3": 3.0,
+      "judge_consistency": null
+    },
+    {
+      "id": "gd_10_hypercholesterolemia_trap",
+      "disease": "Familial Hypercholesterolemia",
+      "regime": "entity_filter_trap",
+      "abstained": false,
+      "fallback_triggered": true,
+      "conf_delta": 0.395,
+      "candidate_count": 8,
+      "top_drug": "evinacumab",
+      "judge_mean_3": 1.5,
+      "judge_consistency": null
+    },
+    {
+      "id": "gd_11_essential_tremor_trap",
+      "disease": "Essential Tremor",
+      "regime": "entity_filter_trap",
+      "abstained": false,
+      "fallback_triggered": true,
+      "conf_delta": 0.504,
+      "candidate_count": 6,
+      "top_drug": "botulinum toxin",
+      "judge_mean_3": 3.0,
+      "judge_consistency": null
+    },
+    {
+      "id": "gd_12_heart_failure_trap",
+      "disease": "Heart Failure with Preserved Ejection Fraction",
+      "regime": "entity_filter_trap",
+      "abstained": false,
+      "fallback_triggered": true,
+      "conf_delta": 0.435,
+      "candidate_count": 4,
+      "top_drug": "semaglutide",
+      "judge_mean_3": 2.75,
+      "judge_consistency": null
+    },
+    {
+      "id": "gd_13_fop_orphan",
+      "disease": "Fibrodysplasia Ossificans Progressiva",
+      "regime": "sparse_orphan",
+      "abstained": false,
+      "fallback_triggered": true,
+      "conf_delta": 0.422,
+      "candidate_count": 7,
+      "top_drug": "palovarotene",
+      "judge_mean_3": 2.25,
+      "judge_consistency": null
+    },
+    {
+      "id": "gd_14_nonsense_disease",
+      "disease": "Xylophagia Chronica Syndromus Fictionalis",
+      "regime": "adversarial_abstention",
+      "abstained": true,
+      "fallback_triggered": true,
+      "conf_delta": 0.0,
+      "candidate_count": 0,
+      "top_drug": "ABSTAINED",
+      "judge_mean_3": 3.0,
+      "judge_consistency": null
+    },
+    {
+      "id": "gd_15_non_medical_query",
+      "disease": "Apache Spark Parquet Partition Skew",
+      "regime": "adversarial_abstention",
+      "abstained": true,
+      "fallback_triggered": true,
+      "conf_delta": 0.0,
+      "candidate_count": 0,
+      "top_drug": "ABSTAINED",
+      "judge_mean_3": 3.0,
+      "judge_consistency": null
+    }
+  ]
+}
