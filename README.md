@@ -4,6 +4,7 @@
 
 An evidence-gated, single-state AI research agent that identifies and ranks potential **drug-repurposing candidates** for any target disease. It retrieves scientific abstracts from a local **ChromaDB** vector store, triggers **live NCBI PubMed fallback** when retrieval confidence drops below an empirically calibrated threshold ($\tau$), enriches extracted molecules with **ClinicalTrials.gov v2** trial phase data and **openFDA FAERS** pharmacovigilance safety counts, blocks broad drug classes and unverified citations deterministically, and benchmarks end-to-end reliability across a **15-case multi-disease golden dataset** with a cross-model **LLM-as-a-Judge**.
 
+https://ai-lifesciences-repurposing-agent.streamlit.app/
 ---
 
 ## Table of Contents
