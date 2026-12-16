@@ -23,7 +23,7 @@ An evidence-gated, single-state AI research agent that identifies and ranks pote
 This project sits at the intersection of biomedical research and applied AI engineering. Below are simple, jargon-free explanations of every domain and technical term used across the codebase and dashboard:
 
 ### Lifesciences & Clinical Terms
-* **Drug Repurposing (Drug Repositioning):** Finding a *new medical use* for an existing medicine that has already been tested or approved for a different disease. Because the drug's human safety profile is already known, repurposing can shave years and hundreds of millions of dollars off traditional drug development.
+* **Drug Repurposing (Drug Repositioning):** Finding a *new medical use* for an existing medicine that has already been tested or approved for a different disease. Because the drug's human safety profile is already known, repurposing can save years and hundreds of millions of dollars off traditional drug development.
 * **Translational Informatics:** Using software, databases, and statistical models to bridge the gap between early lab research ("bench") and real-world human clinical trials ("bedside").
 * **Mechanism of Action (Mechanism Hypothesis):** *How* a drug is believed to work inside the body at the biological level (for example, blocking a specific receptor, reducing brain inflammation, or binding excess copper).
 * **Evidence Tier (Clinical Trial Phases):** How far a drug has progressed in testing for a specific disease:
