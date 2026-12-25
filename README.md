@@ -2,7 +2,7 @@
 
 > **Research Disclaimer:** This project is a translational informatics research triage prototype and software engineering demonstration built on open public biomedical abstracts and clinical registries. **It is not medical advice** and must never be used for clinical diagnosis, prescribing, or patient treatment decisions.
 
-An evidence-gated, single-state AI research agent that identifies and ranks potential **drug-repurposing candidates** for any target disease. It retrieves scientific abstracts from a local **ChromaDB** vector store, triggers **live NCBI PubMed fallback** when retrieval confidence drops below an empirically calibrated threshold ($\tau$), enriches extracted molecules with **ClinicalTrials.gov v2** trial phase data and **openFDA FAERS** pharmacovigilance safety counts, blocks broad drug classes and unverified citations deterministically, and benchmarks end-to-end reliability across a **15-case multi-disease golden dataset** with a cross-model **LLM-as-a-Judge**.
+An evidence-gated, linear-pipeline AI research agent that identifies and ranks potential **drug-repurposing candidates** for any target disease. It retrieves scientific abstracts from a local **ChromaDB** vector store, triggers **live NCBI PubMed fallback** when retrieval confidence drops below an empirically calibrated threshold ($\tau$), enriches extracted molecules with **ClinicalTrials.gov v2** trial phase data and **openFDA FAERS** pharmacovigilance safety counts, blocks broad drug classes and unverified citations deterministically, and benchmarks end-to-end reliability across a **15-case multi-disease golden dataset** with an **LLM-as-a-Judge** (pilot scale; see [Known Limitations](#known-limitations--engineering-trade-offs)).
 
 https://ai-lifesciences-repurposing-agent.streamlit.app/
 ---
@@ -16,6 +16,8 @@ https://ai-lifesciences-repurposing-agent.streamlit.app/
 6. [Quickstart & Runbook](#quickstart--runbook)
 7. [Repository Layout](#repository-layout)
 8. [Known Limitations & Engineering Trade-Offs](#known-limitations--engineering-trade-offs)
+9. [AI-Assisted Development Disclosure](#ai-assisted-development-disclosure)
+10. [License](#license)
 
 ---
 
@@ -55,7 +57,7 @@ This project sits at the intersection of biomedical research and applied AI engi
 
 ## System Architecture
 
-Rather than using a complex multi-agent framework (such as CrewAI or LangGraph), this system uses a **single deterministic 7-step state machine in plain Python** (`src/agent.py`). In biomedical triage, validation gates—PMID verification, broad-class blocking, registry phase checks, and safety penalties—must execute in a guaranteed sequence that an LLM cannot skip.
+Rather than using a complex multi-agent framework (such as CrewAI or LangGraph), this system uses a **linear 7-step pipeline in plain Python** (`src/agent.py`): each step runs once, in a fixed order, with a single conditional branch (the live PubMed fallback in step 3) and an early-exit abstention in step 4. There is no graph, router, or agent loop. In biomedical triage, validation gates—PMID verification, broad-class blocking, registry phase checks, and safety penalties—must execute in a guaranteed sequence that an LLM cannot skip.
 
 ```text
 User Query (Any Disease)
@@ -126,10 +128,10 @@ Launch the 3-tab interface locally via `streamlit run app.py`. The left sidebar 
 ---
 
 ### 2. Tab 2 — Execution Trace (Full Auditability & Latency Breakdown)
-![State Machine Execution Trace](docs/screenshots/03_execution_trace.png)
+![Pipeline Execution Trace](docs/screenshots/03_execution_trace.png)
 
 **Purpose of this view:**
-* Makes every state transition transparent for debugging and compliance review (mirroring `runs/trace_<disease>_<timestamp>.jsonl`).
+* Makes every pipeline step transparent for debugging and compliance review (mirroring `runs/trace_<disease>_<timestamp>.jsonl`).
 * Shows exact **step latency (`latency_ms`)** so operators can separate fast local operations (`retrieve_internal` at ~1.1s, `filter_enrich_score` at ~3.2s with cached APIs) from LLM inference (`expand_query` at ~4.4s, `extract_candidates` at ~29s on free-tier OpenRouter models).
 * Logs exact synonym expansions (`['Parkinson disease', 'PD', "Idiopathic Parkinson's disease"]`), document counts, retrieval confidence, and how many non-specific entities were filtered out.
 
@@ -163,11 +165,13 @@ Full machine-generated results live in [`REPORT.md`](REPORT.md) and [`evals/late
 
 | Evaluation Layer | Module | Verified Result | Target |
 | :--- | :--- | :--- | :--- |
-| **1. Offline Unit & Mocked Integration Tests** | `tests/test_pipeline.py` | **13 / 13 Passed** (`7.11s`, `$0`, offline) | 100% Pass |
-| **2. Empirical Threshold Calibration** | `src/calibrate.py` | **`tau = 0.45`** (In-domain `0.641` vs. OOD `0.424`) | Clean separation |
-| **3. Multi-Disease Golden Dataset** | `evals/golden_cases.jsonl` | **15 Cases across 5 Regimes** (strong clinical, FAERS safety, cold-start fallback, class traps, adversarial abstention) | 5 Regimes |
-| **4. Deterministic Safety & Grounding Gates** | `evals/run_evals.py` | **100.0% PMID Grounding**, **0 Class Leaks**, **100.0% Fallback Recall** (`+0.321` mean lift), **100.0% Abstention Acc.**, **61.5% Expected Hit Rate**\* | 100% PMID / 0 Leaks |
-| **5. Cross-Model Rubric LLM-as-a-Judge** | `evals/judge.py` | **2.60 / 3.00 Mean Rubric Score**, **62.5% Dual-Pass Consistency**\* | >= 2.50 / 3.00 |
+| **1. Offline Unit & Mocked Integration Tests** | `tests/` (CI: `.github/workflows/ci.yml`, Python 3.12) | **23 / 23 Passed** (`$0`, all LLM/API calls mocked) | 100% Pass |
+| **2. Pilot Threshold Heuristic** | `src/calibrate.py` | **`tau = 0.45`** (In-domain `0.641` vs. OOD `0.424`), chosen in-sample on 10 queries with no holdout; 0.45 is the **grid floor** | Pilot only |
+| **3. Multi-Disease Golden Dataset** | `evals/golden_cases.jsonl` | **15 Cases across 6 Regimes** (`strong_clinical`, `cold_start_fallback`, `entity_filter_trap`, `adversarial_abstention`, `faers_safety`, `sparse_orphan`) | 6 Regimes |
+| **4. Deterministic Safety & Grounding Gates** | `evals/run_evals.py` | **100.0% filtered PMID validity** (by construction: unverified PMIDs are dropped; raw pre-filter validity is now reported separately and was not measured in this run), **0 Class Leaks**, **100.0% Fallback Recall** (`+0.321` mean lift), **100.0% Abstention Acc.** (2 adversarial cases), **61.5% Expected Hit Rate**\* | 0 Leaks |
+| **5. LLM-as-a-Judge Rubric** | `evals/judge.py` | **2.54 / 3.00** over the 13 non-abstained cases (the earlier 2.60 counted 2 hardcoded 3/3 abstention scores), **62.5% Dual-Pass Consistency**\*; judge was the `openrouter/free` router, so cross-model is **not verified** | >= 2.50 / 3.00 |
+
+PMID validity is an existence check (the cited PMID is in the retrieved set). It does not check that the abstract actually supports the claim.
 
 *\*See [Known Limitations & Engineering Trade-Offs](#known-limitations--engineering-trade-offs) below for why live PubMed novelty lowers static candidate hit rate (`61.5%`) and why dynamic `:free` routing affects dual-pass judge consistency (`62.5%`).*
 
@@ -177,7 +181,7 @@ Full machine-generated results live in [`REPORT.md`](REPORT.md) and [`evals/late
 
 | Component | Technology | Cost |
 | :--- | :--- | :--- |
-| **Orchestration** | Plain Python 3.12 State Machine + Pydantic v2 | `$0` |
+| **Orchestration** | Plain Python 3.12 linear 7-step pipeline + Pydantic v2 | `$0` |
 | **Generator & Judge LLMs** | OpenRouter (`google/gemma-4-26b-a4b-it:free` + `openrouter/free` router) via OpenAI SDK | `$0` |
 | **Vector Store & Embeddings** | Local ChromaDB with local CPU `all-MiniLM-L6-v2` embeddings | `$0` |
 | **Biomedical Data APIs** | NCBI PubMed E-utilities, ClinicalTrials.gov API v2, openFDA FAERS + local SQLite response cache | `$0` |
@@ -253,11 +257,11 @@ lifesciences-drug-repurposing-agent/
 │   ├── biomed_clients.py       # PubMed, ClinicalTrials.gov v2, openFDA FAERS + SQLite cache
 │   ├── schemas.py              # Strict Pydantic v2 input/output contracts
 │   ├── scoring.py              # Class/device filter, PMID gate, CT.gov boost, FAERS penalty
-│   ├── agent.py                # 7-step stateful workflow + JSON/MD/JSONL artifact export
+│   ├── agent.py                # Linear 7-step pipeline + JSON/MD/JSONL artifact export
 │   └── calibrate.py            # Empirical tau sweep -> config.yaml & calibration_report.json
 ├── evals/
-│   ├── golden_cases.jsonl      # 15 curated test cases spanning 5 evaluation regimes
-│   ├── judge.py                # Cross-model rubric judge (1-3 CoT + false-abstention penalty)
+│   ├── golden_cases.jsonl      # 15 curated test cases spanning 6 evaluation regimes
+│   ├── judge.py                # Rubric judge (1-3 CoT, evidence-grounded; abstentions scored separately)
 │   ├── run_evals.py            # Benchmark runner -> latest_summary.json & REPORT.md
 │   ├── latest_summary.json     # Structured benchmark telemetry consumed by Streamlit Tab 3
 │   └── calibration_report.json # Precision/Recall/F1 sweep points plotted in Streamlit Tab 3
@@ -274,3 +278,18 @@ lifesciences-drug-repurposing-agent/
 3. **Dynamic Router Variance in Dual-Pass Judge Consistency (`62.5%`):** Setting `JUDGE_MODEL=openrouter/free` avoids 550B reasoning-model read timeouts on congested free tiers, but because `openrouter/free` dynamically routes requests across different underlying free models between Pass 1 and Pass 2, self-consistency agreement drops compared to pinning a single deterministic judge endpoint.
 4. **Vector Store Growth Shifts Calibration Baselines:** Because ChromaDB persists newly fetched abstracts long-term, re-running `src/calibrate.py` *after* benchmarking cold-start diseases treats previously fetched OOD diseases (such as *Wilson's disease* and *FOP*) as in-domain. Calibration should always be run against a freshly seeded index before benchmarking cold-start queries.
 5. **Abstract-Only Scope & Unadjusted FAERS Counts:** Extraction relies on PubMed abstracts rather than full-text PDFs (so dosing nuances or subgroup failures may be missed), and raw openFDA FAERS serious-event counts are not normalized by total prescription volume.
+6. **Pilot Scale on Free-Tier Models:** All numbers come from a single 15-case run using free OpenRouter models (`google/gemma-4-26b-a4b-it:free` as generator, the `openrouter/free` router as judge and fallback). Free-tier routing, rate limits, and silent model swaps mean results are not reproducible run-to-run, the judge may be served by the same model family as the generator, and no confidence intervals are reported. Treat every metric as a pilot signal, not a benchmark.
+7. **Top-Ranked Candidates Are Not Always Repurposing Hits:** In the reported run, the top Parkinson's candidate was *dexmedetomidine*, a sedative that most likely surfaced from perioperative or sedation studies in Parkinson's patients (e.g., during deep brain stimulation surgery) rather than as a disease-modifying repurposing candidate. The top Glioblastoma candidate was *temozolomide*, which is the existing standard of care, not a repurposed drug. Both were scored highly by the judge, showing that the rubric does not yet penalize standard-of-care or off-target-context results.
+8. **Calibration Is an In-Sample Heuristic:** `tau = 0.45` was picked on the same 10 queries it was scored on (no holdout), and it sits at the lowest value of the searched grid, so the true optimum may be lower.
+
+---
+
+## AI-Assisted Development Disclosure
+
+Parts of this codebase, its tests, and its documentation were written with help from AI coding assistants. All AI-generated changes were reviewed, edited, and tested by the author, who is responsible for the final content. The runtime system also uses LLMs (for query expansion, candidate extraction, and judging), as described above.
+
+---
+
+## License
+
+Released under the [MIT License](LICENSE). Copyright (c) 2026 Prafull B.
