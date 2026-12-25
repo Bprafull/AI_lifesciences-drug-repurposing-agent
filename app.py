@@ -68,13 +68,20 @@ tab1, tab2, tab3 = st.tabs(["Repurposing Brief", "Execution Trace", "Eval Benchm
 with tab1:
     cands = brief["candidates"]
     total_pmids = sum(len(c["citations"]) for c in cands)
+    raw_total = res.get("raw_citation_count", 0)
+    raw_valid = res.get("raw_valid_citation_count", 0)
     c1, c2, c3 = st.columns(3)
     c1.metric(
         "Top Candidate",
         cands[0]["drug_name"] if cands else "Abstained",
         cands[0]["evidence_tier"] if cands else "Low Evidence",
     )
-    c2.metric("Grounded PMIDs", "100%" if total_pmids else "N/A", f"{total_pmids} verified in retrieval cache")
+    c2.metric(
+        "Raw PMID Validity",
+        f"{raw_valid / raw_total * 100:.0f}%" if raw_total else "N/A",
+        f"{raw_valid}/{raw_total} generated; {total_pmids} kept after filtering",
+        help="Valid = PMID exists in the retrieved set. Existence check only, not semantic entailment.",
+    )
     c3.metric("Filtered Non-Drug Entities", str(len(brief["filtered_out_entities"])), "Broad classes & devices blocked")
 
     if cands:
@@ -123,17 +130,28 @@ with tab2:
         st.warning(f"Blocked broad drug classes / devices: {', '.join(brief['filtered_out_entities'])}")
 
 with tab3:
-    st.subheader("Multi-Disease Golden Dataset & Cross-Model Judge Benchmark")
+    st.subheader("Multi-Disease Golden Dataset & LLM-Judge Benchmark")
     summary_file = Path(agent.cfg["evals"]["summary_output_path"])
     if summary_file.exists():
         data = json.loads(summary_file.read_text(encoding="utf-8"))
         dm = data["deterministic_metrics"]
         jm = data["llm_judge_metrics"]
         m1, m2, m3, m4 = st.columns(4)
-        m1.metric("PMID Grounding", f"{dm['citation_grounding_rate'] * 100:.1f}%")
+        raw_rate = dm.get("raw_citation_validity_rate")
+        m1.metric(
+            "Raw PMID Validity",
+            f"{raw_rate * 100:.1f}%" if raw_rate is not None else "N/A",
+            f"filtered: {dm['citation_grounding_rate'] * 100:.1f}%",
+            help="PMID existence check only, not semantic entailment.",
+        )
         m2.metric("Class Leaks", str(dm["broad_class_leak_count"]))
         m3.metric("Abstention Acc.", f"{dm['abstention_accuracy'] * 100:.1f}%")
-        m4.metric("Judge Score (1-3)", f"{jm['mean_rubric_score_out_of_3']:.2f}")
+        judge_mean = jm.get("mean_rubric_score_out_of_3")
+        m4.metric(
+            "Judge Score (1-3)",
+            f"{judge_mean:.2f}" if judge_mean is not None else "N/A",
+            "non-abstained cases only",
+        )
         st.dataframe(pd.DataFrame(data["case_results"]), width="stretch", hide_index=True)
     else:
         st.info("Run `python -m evals.run_evals` in your terminal to populate the 15-case golden benchmark.")

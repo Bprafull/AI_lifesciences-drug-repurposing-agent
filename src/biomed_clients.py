@@ -1,5 +1,6 @@
 import hashlib
 import json
+import logging
 import os
 import sqlite3
 import time
@@ -12,26 +13,43 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+logger = logging.getLogger(__name__)
+
+# Bump when cached payload shape/semantics change so stale entries are ignored.
+CACHE_SCHEMA_VERSION = 3
+DEFAULT_CACHE_TTL_SECONDS = int(os.getenv("API_CACHE_TTL_SECONDS", str(7 * 24 * 3600)))
+
+# Typed fetch statuses. Only "ok" and "empty" are cacheable.
+STATUS_OK = "ok"
+STATUS_EMPTY = "empty"
+STATUS_ERROR = "error"
+STATUS_RATE_LIMITED = "rate_limited"
+CACHEABLE_STATUSES = {STATUS_OK, STATUS_EMPTY}
+
 
 class DiskResponseCache:
     """Persistent SQLite cache for external biomedical REST calls."""
 
-    def __init__(self, db_path: str = "cache/api_cache.sqlite"):
+    """Entries carry a schema version and creation timestamp; expired or
+    mismatched-version entries are treated as misses."""
+
+    def __init__(
+        self,
+        db_path: str = "cache/api_cache.sqlite",
+        ttl_seconds: int | None = DEFAULT_CACHE_TTL_SECONDS,
+        version: int = CACHE_SCHEMA_VERSION,
+    ):
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+        self.ttl_seconds = ttl_seconds
+        self.version = version
         self.conn = sqlite3.connect(db_path, check_same_thread=False)
+        # New table name: legacy http_cache rows (which may contain cached
+        # zero-count failures) are intentionally not reused.
         self.conn.execute(
-            "CREATE TABLE IF NOT EXISTS http_cache (cache_key TEXT PRIMARY KEY, payload TEXT)"
+            "CREATE TABLE IF NOT EXISTS http_cache_v2 ("
+            "cache_key TEXT PRIMARY KEY, payload TEXT, version INTEGER, created_at REAL)"
         )
         self.conn.commit()
-
-    def close(self) -> None:
-        self.conn.close()
-
-    def __enter__(self) -> "DiskResponseCache":
-        return self
-
-    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
-        self.close()
 
     @staticmethod
     def _make_key(namespace: str, params: dict[str, Any]) -> str:
@@ -41,15 +59,24 @@ class DiskResponseCache:
     def get(self, namespace: str, params: dict[str, Any]) -> Any | None:
         key = self._make_key(namespace, params)
         row = self.conn.execute(
-            "SELECT payload FROM http_cache WHERE cache_key = ?", (key,)
+            "SELECT payload, version, created_at FROM http_cache_v2 WHERE cache_key = ?",
+            (key,),
         ).fetchone()
-        return json.loads(row[0]) if row else None
+        if not row:
+            return None
+        payload, version, created_at = row
+        if version != self.version:
+            return None
+        if self.ttl_seconds is not None and (time.time() - (created_at or 0)) > self.ttl_seconds:
+            return None
+        return json.loads(payload)
 
     def set(self, namespace: str, params: dict[str, Any], payload: Any) -> None:
         key = self._make_key(namespace, params)
         self.conn.execute(
-            "INSERT OR REPLACE INTO http_cache (cache_key, payload) VALUES (?, ?)",
-            (key, json.dumps(payload)),
+            "INSERT OR REPLACE INTO http_cache_v2 (cache_key, payload, version, created_at) "
+            "VALUES (?, ?, ?, ?)",
+            (key, json.dumps(payload), self.version, time.time()),
         )
         self.conn.commit()
 
@@ -61,6 +88,14 @@ class DiskResponseCache:
 
     def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
         self.close()
+
+
+def _status_from_exception(exc: Exception) -> str:
+    """Map a requests exception to a typed fetch status."""
+    resp = getattr(exc, "response", None)
+    if resp is not None and getattr(resp, "status_code", None) == 429:
+        return STATUS_RATE_LIMITED
+    return STATUS_ERROR
 
 
 class BiomedAPIClient:
@@ -193,11 +228,23 @@ class BiomedAPIClient:
                 "trial_count": len(studies),
                 "highest_phase": highest_phase,
                 "nct_ids": nct_ids[:5],
+                "status": STATUS_OK if studies else STATUS_EMPTY,
+                "error": None,
             }
-        except Exception:
-            result = {"trial_count": 0, "highest_phase": 0, "nct_ids": []}
+        except (requests.RequestException, ValueError) as exc:
+            status = _status_from_exception(exc)
+            logger.warning("ClinicalTrials.gov query failed (%s) for %s: %s", status, params, exc)
+            # Counts are None (unknown), not 0, so callers can't mistake failure for absence.
+            result = {
+                "trial_count": None,
+                "highest_phase": None,
+                "nct_ids": [],
+                "status": status,
+                "error": f"{type(exc).__name__}: {exc}",
+            }
 
-        self.cache.set("ctgov", params, result)
+        if result["status"] in CACHEABLE_STATUSES:
+            self.cache.set("ctgov", params, result)
         return result
 
     def query_faers_serious_events(self, drug_name: str) -> dict[str, Any]:
@@ -215,13 +262,26 @@ class BiomedAPIClient:
                 },
                 timeout=10,
             )
-            if resp.status_code == 200:
-                total = resp.json().get("meta", {}).get("results", {}).get("total", 0)
+            if resp.status_code == 404:
+                # openFDA returns 404 when the search matches no records.
+                result = {"serious_event_count": 0, "status": STATUS_EMPTY, "error": None}
             else:
-                total = 0
-            result = {"serious_event_count": int(total)}
-        except Exception:
-            result = {"serious_event_count": 0}
+                resp.raise_for_status()
+                total = resp.json().get("meta", {}).get("results", {}).get("total", 0)
+                result = {
+                    "serious_event_count": int(total),
+                    "status": STATUS_OK if total else STATUS_EMPTY,
+                    "error": None,
+                }
+        except (requests.RequestException, ValueError) as exc:
+            status = _status_from_exception(exc)
+            logger.warning("openFDA FAERS query failed (%s) for %s: %s", status, params, exc)
+            result = {
+                "serious_event_count": None,
+                "status": status,
+                "error": f"{type(exc).__name__}: {exc}",
+            }
 
-        self.cache.set("faers", params, result)
+        if result["status"] in CACHEABLE_STATUSES:
+            self.cache.set("faers", params, result)
         return result

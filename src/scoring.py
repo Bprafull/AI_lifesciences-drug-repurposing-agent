@@ -39,6 +39,14 @@ def is_valid_single_drug(candidate: ExtractedCandidate) -> bool:
     return not any(re.search(pat, name) for pat in BROAD_CLASS_PATTERNS)
 
 
+def split_citations(
+    candidate: ExtractedCandidate, valid_pmids: set[str]
+) -> tuple[list[str], list[str]]:
+    """Return (raw normalized PMIDs as generated, PMIDs not present in retrieval set)."""
+    raw = sorted({p.upper().replace("PMID:", "").strip() for p in candidate.supporting_pmids if p.strip()})
+    return raw, [p for p in raw if p not in valid_pmids]
+
+
 def validate_and_score_candidate(
     candidate: ExtractedCandidate,
     valid_pmids: set[str],
@@ -50,18 +58,18 @@ def validate_and_score_candidate(
     if not is_valid_single_drug(candidate):
         return None
 
-    # Normalize PMID strings (handles 'PMID:12345' or '12345')
-    grounded_pmids = []
-    for raw_p in candidate.supporting_pmids:
-        clean_p = raw_p.upper().replace("PMID:", "").strip()
-        if clean_p in valid_pmids:
-            grounded_pmids.append(clean_p)
+    # Normalize PMID strings (handles 'PMID:12345' or '12345').
+    # NOTE: this only checks that a PMID exists in the retrieval set; it is NOT a
+    # semantic entailment check that the abstract supports the claim.
+    raw_pmids, invalid_pmids = split_citations(candidate, valid_pmids)
+    grounded_pmids = [p for p in raw_pmids if p in valid_pmids]
     if not grounded_pmids:
         return None
 
     # Upgrade evidence tier if ClinicalTrials.gov confirms a higher registered phase
     tier = candidate.evidence_tier
-    ct_phase = trial_info.get("highest_phase", 0)
+    # Failed upstream calls return None (unknown); treat as no boost rather than crash.
+    ct_phase = trial_info.get("highest_phase") or 0
     if ct_phase >= 3:
         tier = "phase-3"
     elif ct_phase == 2 and tier in {"preclinical", "phase-1"}:
@@ -71,7 +79,7 @@ def validate_and_score_candidate(
 
     tier_val = TIER_SCORES[tier]
     model_outcome_val = MODEL_SCORES[candidate.study_model] * OUTCOME_SCORES[candidate.outcome]
-    ct_boost = min(1.0, trial_info.get("trial_count", 0) / 5.0)
+    ct_boost = min(1.0, (trial_info.get("trial_count") or 0) / 5.0)
     mech_val = 1.0 if len(candidate.mechanism_hypothesis.strip()) >= 15 else 0.4
     vol_val = min(1.0, len(set(grounded_pmids)) / 3.0)
 
@@ -84,7 +92,7 @@ def validate_and_score_candidate(
     )
 
     # Logarithmic pharmacovigilance penalty for elevated serious adverse event volume in openFDA FAERS
-    serious_events = faers_info.get("serious_event_count", 0)
+    serious_events = faers_info.get("serious_event_count") or 0
     penalty = 0.0
     if serious_events > 1000:
         penalty = min(
@@ -105,4 +113,9 @@ def validate_and_score_candidate(
         nct_ids=trial_info.get("nct_ids", []),
         faers_serious_events=serious_events,
         score=final_score,
+        raw_citations=raw_pmids,
+        invalid_citations=invalid_pmids,
+        citation_validity=round(len(set(grounded_pmids)) / len(raw_pmids), 4),
+        ctgov_status=trial_info.get("status", "ok"),
+        faers_status=faers_info.get("status", "ok"),
     )
