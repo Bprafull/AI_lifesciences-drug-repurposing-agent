@@ -10,8 +10,8 @@ import yaml
 
 from src.biomed_clients import BiomedAPIClient
 from src.llm_client import OpenRouterClient
-from src.schemas import ExtractionBatch, QueryExpansion, RepurposingBrief
-from src.scoring import validate_and_score_candidate
+from src.schemas import ExtractionBatch, QueryExpansion, RepurposingBrief, UpstreamStatus
+from src.scoring import split_citations, validate_and_score_candidate
 
 
 def load_config(path: str = "config.yaml") -> dict[str, Any]:
@@ -153,6 +153,7 @@ class DrugRepurposingAgent:
                 candidates=[],
             )
             log_step("abstention_gate", time.time(), f"Abstained: final_conf={final_conf:.3f} below floor")
+            self._last_evidence = docs
             return self._finalize(brief, trace, added_docs, save_artifacts)
 
         # Step 5: Structured LLM candidate extraction
@@ -180,8 +181,16 @@ class DrugRepurposingAgent:
         scored_list = []
         filtered_out: list[str] = []
         seen_drugs: set[str] = set()
+        # Raw = every PMID the LLM generated (incl. candidates later filtered out);
+        # valid = those present in the retrieval set. Existence check only, not entailment.
+        raw_cite_total = 0
+        raw_cite_valid = 0
+        upstream: list[UpstreamStatus] = []
 
         for cand in extracted.candidates:
+            raw_p, invalid_p = split_citations(cand, valid_pmids)
+            raw_cite_total += len(raw_p)
+            raw_cite_valid += len(raw_p) - len(invalid_p)
             norm = cand.drug_name.strip().lower()
             if norm in seen_drugs:
                 continue
@@ -189,6 +198,11 @@ class DrugRepurposingAgent:
 
             trial_info = self.biomed.query_clinical_trials(cand.drug_name, expansion.canonical_disease)
             faers_info = self.biomed.query_faers_serious_events(cand.drug_name)
+            for src_name, info in (("ctgov", trial_info), ("faers", faers_info)):
+                if info.get("status") not in (None, "ok", "empty"):
+                    upstream.append(
+                        UpstreamStatus(source=src_name, status=info["status"], error=info.get("error"))
+                    )
             scored = validate_and_score_candidate(
                 candidate=cand,
                 valid_pmids=valid_pmids,
@@ -217,7 +231,11 @@ class DrugRepurposingAgent:
             abstained=len(scored_list) == 0,
             candidates=scored_list,
             filtered_out_entities=filtered_out,
+            raw_citation_count=raw_cite_total,
+            valid_citation_count=raw_cite_valid,
+            upstream_status=upstream,
         )
+        self._last_evidence = docs
         return self._finalize(brief, trace, added_docs, save_artifacts)
 
     @staticmethod
@@ -232,6 +250,8 @@ class DrugRepurposingAgent:
             f"- **Query:** `{brief.disease}`",
             f"- **Retrieval Confidence:** `{brief.initial_confidence:.3f}` -> `{brief.final_confidence:.3f}` (Fallback: `{brief.fallback_triggered}`)",
             f"- **Abstained:** `{brief.abstained}`",
+            f"- **Raw PMID Validity:** `{brief.valid_citation_count}/{brief.raw_citation_count}` generated PMIDs "
+            "found in retrieval set (existence check only, not semantic entailment)",
             "",
         ]
         if brief.candidates:
@@ -282,7 +302,20 @@ class DrugRepurposingAgent:
                     f.write(json.dumps(row) + "\n")
 
         total_citations = sum(len(c.citations) for c in brief.candidates)
+        raw_validity = (
+            brief.valid_citation_count / brief.raw_citation_count if brief.raw_citation_count else None
+        )
+        evidence = getattr(self, "_last_evidence", None) or []
+        self._last_evidence = None
         return {
+            "raw_citation_count": brief.raw_citation_count,
+            "raw_valid_citation_count": brief.valid_citation_count,
+            "raw_citation_validity": raw_validity,
+            # Filtered validity is 1.0 by construction (invalid PMIDs are dropped).
+            "filtered_citation_count": total_citations,
+            "evidence_snippets": [
+                {"pmid": d["pmid"], "text": d["text"][:1200]} for d in evidence
+            ],
             "brief": brief.model_dump(),
             "trace": trace,
             "added_docs": added_docs,

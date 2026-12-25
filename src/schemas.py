@@ -1,5 +1,13 @@
-from typing import Literal
+from typing import Literal, Optional
 from pydantic import BaseModel, Field
+
+ApiStatus = Literal["ok", "empty", "error", "rate_limited"]
+
+
+class UpstreamStatus(BaseModel):
+    source: Literal["pubmed", "ctgov", "faers", "llm"]
+    status: ApiStatus
+    error: Optional[str] = None
 
 
 class QueryExpansion(BaseModel):
@@ -39,6 +47,16 @@ class ScoredCandidate(BaseModel):
     nct_ids: list[str] = Field(default_factory=list)
     faers_serious_events: int = 0
     score: float = Field(ge=0.0, le=1.0)
+    # Citation validity: raw = PMIDs the LLM proposed; citations = those verified
+    # against retrieved abstracts; invalid = dropped (hallucinated / not retrieved).
+    raw_citations: list[str] = Field(default_factory=list)
+    invalid_citations: list[str] = Field(default_factory=list)
+    citation_validity: Optional[float] = Field(
+        default=None, ge=0.0, le=1.0, description="len(citations) / len(raw_citations)"
+    )
+    # Upstream status so failures are not mistaken for genuine zero counts.
+    ctgov_status: ApiStatus = "ok"
+    faers_status: ApiStatus = "ok"
 
 
 class RepurposingBrief(BaseModel):
@@ -50,6 +68,9 @@ class RepurposingBrief(BaseModel):
     abstained: bool
     candidates: list[ScoredCandidate] = Field(default_factory=list)
     filtered_out_entities: list[str] = Field(default_factory=list)
+    raw_citation_count: int = 0
+    valid_citation_count: int = 0
+    upstream_status: list[UpstreamStatus] = Field(default_factory=list)
     limitations: str = (
         "Research triage tool only — not medical advice. Evidence is restricted to retrieved "
         "PubMed abstracts, ClinicalTrials.gov metadata, and openFDA FAERS serious-event counts."

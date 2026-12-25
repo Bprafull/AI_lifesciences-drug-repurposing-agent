@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 import re
 import time
@@ -6,11 +7,18 @@ from typing import Any, TypeVar
 
 from dotenv import load_dotenv
 from openai import APIError, BadRequestError, OpenAI, RateLimitError
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 load_dotenv()
 
+logger = logging.getLogger(__name__)
+
 T = TypeVar("T", bound=BaseModel)
+
+
+class LLMCallError(RuntimeError):
+    """Raised when a structured LLM call exhausts retries. Subclasses RuntimeError
+    so existing `except RuntimeError` callers keep working."""
 
 
 class OpenRouterClient:
@@ -123,10 +131,19 @@ class OpenRouterClient:
                 if attempt >= 1:
                     use_fallback = True
                 time.sleep(1.5 * (attempt + 1))
-            except (APIError, Exception) as exc:
+            except (APIError, ValidationError, ValueError) as exc:
+                # Retryable: transient API errors, schema-validation failures, empty responses.
+                logger.warning(
+                    "LLM call attempt %d/%d failed on %s: %s: %s",
+                    attempt + 1, max_retries, active_model, type(exc).__name__, exc,
+                )
                 last_err = exc
                 if attempt >= 1:
                     use_fallback = True
                 time.sleep(1.5 * (attempt + 1))
+            # Any other exception (programming errors, KeyboardInterrupt, etc.) propagates unchanged.
 
-        raise RuntimeError(f"Structured LLM call failed after {max_retries} attempts: {last_err}")
+        logger.error("Structured LLM call failed after %d attempts: %r", max_retries, last_err)
+        raise LLMCallError(
+            f"Structured LLM call failed after {max_retries} attempts: {last_err}"
+        ) from last_err
