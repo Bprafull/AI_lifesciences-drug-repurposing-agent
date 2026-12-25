@@ -204,13 +204,10 @@ def test_rubric_judge_abstention_paths(monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     judge = RubricJudge(OpenRouterClient())
 
-    true_abstain = judge.grade_brief({"abstained": True, "candidates": []}, should_abstain=True)
-    assert true_abstain.mechanistic_grounding == 3
-    assert true_abstain.uncertainty_calibration == 3
-
-    false_abstain = judge.grade_brief({"abstained": True, "candidates": []}, should_abstain=False)
-    assert false_abstain.mechanistic_grounding == 1
-    assert false_abstain.uncertainty_calibration == 1
+    # Abstentions are not LLM-judged (no hardcoded rubric scores); abstention
+    # correctness is scored separately as a deterministic metric.
+    assert judge.grade_brief({"abstained": True, "candidates": []}, should_abstain=True) is None
+    assert judge.grade_brief({"abstained": True, "candidates": []}, should_abstain=False) is None
 
 
 def test_agent_full_fallback_loop_offline(tmp_path, monkeypatch):
